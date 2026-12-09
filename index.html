@@ -134,6 +134,29 @@
         </div>
     </div>
 
+    <!-- Modal Konfirmasi Bersihkan Transkrip Rekaman (Pengganti confirm()) -->
+    <div id="clearTranscriptModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
+            <div class="flex items-center gap-3 text-red-600 mb-3">
+                <div class="p-2 bg-red-100 rounded-xl">
+                    <i data-lucide="eraser" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-900">Bersihkan Teks Rekaman?</h3>
+            </div>
+            <p class="text-sm text-slate-600 mb-6 leading-relaxed">
+                Tindakan ini akan menghapus seluruh teks pada kotak transkrip pembicaraan dan mereset durasi waktu ke <strong>00:00:00</strong>. Identitas rapat dan daftar peserta Anda tetap dipertahankan.
+            </p>
+            <div class="flex justify-end gap-3">
+                <button type="button" onclick="closeClearTranscriptModal()" class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                    Batal
+                </button>
+                <button type="button" onclick="confirmClearTranscript()" class="px-4 py-2.5 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition shadow-sm">
+                    Ya, Hapus Rekaman
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal Pengaturan Integrasi Google Apps Script / Google Docs -->
     <div id="gdocsModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
@@ -404,12 +427,19 @@
 
                         <!-- Kotak Transkrip Mentah (Bisa Diedit Manual & Menampilkan Interim Real-Time) -->
                         <div>
-                            <div class="flex items-center justify-between mb-1.5">
+                            <div class="flex items-center justify-between mb-1.5 gap-2">
                                 <label for="rawTranscript" class="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
                                     <span>Transkrip Pembicaraan Rapat</span>
-                                    <span class="text-[10px] font-normal normal-case text-slate-400">(Dapat diedit manual kapan saja)</span>
+                                    <span class="text-[10px] font-normal normal-case text-slate-400 hidden sm:inline">(Dapat diedit manual)</span>
                                 </label>
-                                <span id="wordCountBadge" class="text-xs font-medium text-slate-500">0 kata</span>
+                                <div class="flex items-center gap-2.5 shrink-0">
+                                    <span id="wordCountBadge" class="text-xs font-medium text-slate-500">0 kata</span>
+                                    <button type="button" onclick="openClearTranscriptModal()" title="Bersihkan teks rekaman yang sudah berlalu"
+                                        class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200/80 rounded-lg transition">
+                                        <i data-lucide="eraser" class="w-3 h-3"></i>
+                                        <span>Bersihkan Rekaman</span>
+                                    </button>
+                                </div>
                             </div>
 
                             <div class="relative">
@@ -1034,6 +1064,40 @@
             const text = document.getElementById('rawTranscript').value.trim();
             const count = text ? text.split(/\s+/).length : 0;
             document.getElementById('wordCountBadge').textContent = `${count} kata`;
+        }
+
+        function openClearTranscriptModal() {
+            const currentText = document.getElementById('rawTranscript').value.trim();
+            if (!currentText && elapsedSeconds === 0) {
+                showToast('Kotak transkrip rekaman sudah kosong.', 'info');
+                return;
+            }
+            const modal = document.getElementById('clearTranscriptModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeClearTranscriptModal() {
+            const modal = document.getElementById('clearTranscriptModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmClearTranscript() {
+            if (isRecording) {
+                stopRecording();
+            }
+            elapsedSeconds = 0;
+            document.getElementById('recordingTimer').textContent = '00:00:00';
+            document.getElementById('rawTranscript').value = '';
+            document.getElementById('interimBox').classList.add('hidden');
+            document.getElementById('interimText').textContent = 'Mendengarkan...';
+
+            appState.transcript = '';
+            updateWordCount();
+            saveToLocalStorage();
+            closeClearTranscriptModal();
+            showToast('Teks transkrip rekaman dan timer berhasil dibersihkan.', 'success');
         }
 
         function capitalizeFirstLetter(str) {

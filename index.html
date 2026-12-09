@@ -730,6 +730,7 @@
         let processedResultIndices = new Set();
         let lastCommittedPhrase = '';
         let lastCommittedTime = 0;
+        const isAndroidDevice = /Android/i.test(navigator.userAgent);
 
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();
@@ -878,8 +879,10 @@
 
             recognition = new SpeechRecognition();
             recognition.lang = 'id-ID';
-            recognition.continuous = true;
+            // Khusus Android (termasuk Samsung), continuous = false mencegah bug akumulasi transkrip ganda
+            recognition.continuous = !isAndroidDevice;
             recognition.interimResults = true;
+            recognition.maxAlternatives = 1;
 
             recognition.onstart = () => {
                 // Reset pelacak indeks setiap kali sesi pengenalan suara baru dimulai
@@ -895,7 +898,6 @@
                 for (let i = event.resultIndex; i < event.results.length; ++i) {
                     const transcriptPiece = event.results[i][0].transcript;
                     if (event.results[i].isFinal) {
-                        // Cegah bug Chrome Android yang mengirim isFinal berulang pada indeks yang sama
                         if (!processedResultIndices.has(i)) {
                             processedResultIndices.add(i);
                             finalTranscriptChunk += ' ' + transcriptPiece;
@@ -917,27 +919,40 @@
 
                 if (finalTranscriptChunk.trim()) {
                     const normalizedChunk = finalTranscriptChunk.replace(/\s+/g, ' ').trim();
+                    const cleanIncoming = normalizedChunk.toLowerCase().replace(/[.!?]+$/, '');
                     const now = Date.now();
 
-                    // Filter tambahan: cegah frasa identik yang masuk beruntun dalam jeda < 3 detik
+                    const textarea = document.getElementById('rawTranscript');
+                    const currentVal = textarea.value.trim();
+
+                    // Ambil ekor teks terakhir (maks 180 karakter) untuk mendeteksi pengulangan Samsung/Android
+                    const recentTail = currentVal.slice(-180).toLowerCase().replace(/[.!?]+$/, '').trim();
+
+                    // 1. Cegah frasa identik beruntun atau yang sudah ada persis di akhir transkrip
                     if (
-                        normalizedChunk.toLowerCase() === lastCommittedPhrase.toLowerCase() &&
-                        (now - lastCommittedTime) < 3000
+                        (cleanIncoming === lastCommittedPhrase && (now - lastCommittedTime) < 5000) ||
+                        (recentTail && recentTail.endsWith(cleanIncoming))
                     ) {
                         return;
                     }
 
-                    lastCommittedPhrase = normalizedChunk;
+                    // 2. Jika Android mengirim ulang kalimat lama + tambahan kata baru di belakangnya, ambil tambahannya saja
+                    let textToAppend = normalizedChunk;
+                    if (lastCommittedPhrase && cleanIncoming.startsWith(lastCommittedPhrase + ' ')) {
+                        textToAppend = normalizedChunk.slice(lastCommittedPhrase.length).trim();
+                    }
+
+                    if (!textToAppend) return;
+
+                    lastCommittedPhrase = cleanIncoming;
                     lastCommittedTime = now;
 
-                    const textarea = document.getElementById('rawTranscript');
-                    const currentVal = textarea.value;
-                    const formattedChunk = capitalizeFirstLetter(normalizedChunk);
+                    const formattedChunk = capitalizeFirstLetter(textToAppend);
                     const needsPeriod = !/[.!?]$/.test(formattedChunk);
                     const finalSentence = formattedChunk + (needsPeriod ? '.' : '');
 
                     textarea.value = currentVal
-                        ? `${currentVal.trim()} ${finalSentence}`
+                        ? `${currentVal} ${finalSentence}`
                         : finalSentence;
 
                     textarea.scrollTop = textarea.scrollHeight;
@@ -948,7 +963,7 @@
             };
 
             recognition.onerror = (event) => {
-                if (event.error === 'no-speech') return;
+                if (event.error === 'no-speech' || event.error === 'aborted') return;
                 if (event.error === 'not-allowed') {
                     showToast('Izin mikrofon ditolak oleh browser. Aktifkan izin mikrofon di pengaturan situs.', 'error');
                     stopRecording();
@@ -958,13 +973,17 @@
             };
 
             recognition.onend = () => {
-                // Auto-restart jika masih berstatus merekam dan tidak dijeda
+                // Auto-restart mulus per jeda kalimat pada Android maupun desktop
                 if (isRecording && !isPaused) {
-                    try {
-                        recognition.start();
-                    } catch (e) {
-                        // Abaikan jika sudah aktif
-                    }
+                    setTimeout(() => {
+                        if (isRecording && !isPaused) {
+                            try {
+                                recognition.start();
+                            } catch (e) {
+                                // Abaikan jika sesi sudah berjalan
+                            }
+                        }
+                    }, isAndroidDevice ? 120 : 0);
                 }
             };
         }

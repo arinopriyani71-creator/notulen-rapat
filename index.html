@@ -727,6 +727,9 @@
         let isPaused = false;
         let timerInterval = null;
         let elapsedSeconds = 0;
+        let processedResultIndices = new Set();
+        let lastCommittedPhrase = '';
+        let lastCommittedTime = 0;
 
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();
@@ -878,6 +881,11 @@
             recognition.continuous = true;
             recognition.interimResults = true;
 
+            recognition.onstart = () => {
+                // Reset pelacak indeks setiap kali sesi pengenalan suara baru dimulai
+                processedResultIndices.clear();
+            };
+
             recognition.onresult = (event) => {
                 if (isPaused) return;
 
@@ -887,7 +895,11 @@
                 for (let i = event.resultIndex; i < event.results.length; ++i) {
                     const transcriptPiece = event.results[i][0].transcript;
                     if (event.results[i].isFinal) {
-                        finalTranscriptChunk += transcriptPiece;
+                        // Cegah bug Chrome Android yang mengirim isFinal berulang pada indeks yang sama
+                        if (!processedResultIndices.has(i)) {
+                            processedResultIndices.add(i);
+                            finalTranscriptChunk += ' ' + transcriptPiece;
+                        }
                     } else {
                         interimTranscript += transcriptPiece;
                     }
@@ -904,9 +916,23 @@
                 }
 
                 if (finalTranscriptChunk.trim()) {
+                    const normalizedChunk = finalTranscriptChunk.replace(/\s+/g, ' ').trim();
+                    const now = Date.now();
+
+                    // Filter tambahan: cegah frasa identik yang masuk beruntun dalam jeda < 3 detik
+                    if (
+                        normalizedChunk.toLowerCase() === lastCommittedPhrase.toLowerCase() &&
+                        (now - lastCommittedTime) < 3000
+                    ) {
+                        return;
+                    }
+
+                    lastCommittedPhrase = normalizedChunk;
+                    lastCommittedTime = now;
+
                     const textarea = document.getElementById('rawTranscript');
                     const currentVal = textarea.value;
-                    const formattedChunk = capitalizeFirstLetter(finalTranscriptChunk.trim());
+                    const formattedChunk = capitalizeFirstLetter(normalizedChunk);
                     const needsPeriod = !/[.!?]$/.test(formattedChunk);
                     const finalSentence = formattedChunk + (needsPeriod ? '.' : '');
 
@@ -950,6 +976,8 @@
             }
 
             try {
+                processedResultIndices.clear();
+                lastCommittedPhrase = '';
                 recognition.start();
                 isRecording = true;
                 isPaused = false;
